@@ -1121,3 +1121,210 @@ fn task296_inline_tab_type_decimal() {
     let ext = [100u16, 0, 0x0400, 0, 0, 0, 9];
     assert_eq!(super::text_measurement::inline_tab_type(&ext), 4);
 }
+
+// ────────────────────────────────────────────────────────────
+// Bug fix: tall treat_as_char Shape should grow the line height
+// ────────────────────────────────────────────────────────────
+
+/// Helper: collect all TextLine bounding boxes from a column node (depth-first).
+fn collect_textline_bboxes(node: &RenderNode) -> Vec<crate::renderer::render_tree::BoundingBox> {
+    let mut result = Vec::new();
+    if matches!(node.node_type, RenderNodeType::TextLine(_)) {
+        result.push(node.bbox);
+    }
+    for child in &node.children {
+        result.extend(collect_textline_bboxes(child));
+    }
+    result
+}
+
+#[test]
+fn test_tall_tac_shape_grows_line_height() {
+    // Regression test for the "tall treat_as_char Shape line height" bug.
+    //
+    // Bug: when a paragraph contains a treat_as_char Shape that is taller than
+    // the surrounding text, rhwp overrides line_height to a font-based value
+    // (max_fs * 1.2), shrinking the TextLine node height and the y-advance.
+    // The HWP-stored line_height (raw_lh) already accounts for the shape and
+    // should be used as-is.
+    //
+    // Setup:
+    //   Para 0: text "AB" (font_size=16px ≈ 1200 HU) + treat_as_char
+    //           RectangleShape (12000 × 6000 HU = 160 × 80px).
+    //           LINE_SEG line_height = 6000 HU, baseline_distance = 6000 HU.
+    //           raw_lh (80px) >> max_fs*1.5 (24px) → triggers the buggy branch.
+    //   Para 1: normal text, line_height = 1000 HU.
+    //
+    // Expected (correct behaviour):
+    //   The TextLine node for para 0 has bbox.height = raw_lh = 80px.
+    //   The y-advance after para 0 is raw_lh (not font_lh ≈ 19px).
+    //   Para 1's TextLine y >= col_y + 80px.
+    //
+    // Before the fix, line0.height ≈ 19px and line1.y ≈ col_y + 19px (unless
+    // the vpos-correction heuristic coincidentally compensates — but the
+    // TextLine height itself is still wrong, breaking clip regions and SVG export).
+
+    use crate::model::control::Control;
+    use crate::model::shape::{
+        CommonObjAttr, DrawingObjAttr, RectangleShape, ShapeObject,
+    };
+    use crate::renderer::hwpunit_to_px;
+    use crate::renderer::style_resolver::ResolvedCharStyle;
+
+    // 96 DPI: 1 px = 75 HU.  Shape 6000 HU = 80 px.  Font 1200 HU = 16 px.
+    const SHAPE_H_HU: i32 = 6000;   // 80 px at 96 DPI
+    const SHAPE_W_HU: i32 = 12000;  // 160 px
+    const FONT_SIZE_PX: f64 = 16.0; // max_fs for the buggy branch check
+
+    // Para 0: has text "AB" (so max_fs > 0) and a tall treat_as_char shape.
+    // char_offsets: [0, 1] — first two chars are "A","B"; shape is after them.
+    // controls[0] = the shape at text-position 2.
+    let shape_common = CommonObjAttr {
+        width: SHAPE_W_HU as u32,
+        height: SHAPE_H_HU as u32,
+        treat_as_char: true,
+        ..Default::default()
+    };
+    let rect_shape = RectangleShape {
+        common: shape_common,
+        drawing: DrawingObjAttr::default(),
+        ..Default::default()
+    };
+    let para0 = Paragraph {
+        text: "AB".to_string(),
+        char_offsets: vec![0, 1],        // "A" at utf16=0, "B" at utf16=1
+        char_count: 11,                  // 2 text + 1 shape (8 utf16 units) + 1 para-end
+        char_shapes: vec![CharShapeRef { start_pos: 0, char_shape_id: 0 }],
+        controls: vec![Control::Shape(Box::new(ShapeObject::Rectangle(rect_shape)))],
+        line_segs: vec![LineSeg {
+            // Hancom encodes the shape height in line_height and baseline_distance.
+            line_height: SHAPE_H_HU,
+            baseline_distance: SHAPE_H_HU, // shape bottom = baseline
+            line_spacing: 600,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    // Para 1: normal text line after the shape paragraph.
+    let para1 = Paragraph {
+        text: "CD".to_string(),
+        char_offsets: vec![0, 1],
+        char_count: 3,
+        char_shapes: vec![CharShapeRef { start_pos: 0, char_shape_id: 0 }],
+        line_segs: vec![LineSeg {
+            line_height: 1200,          // normal text line (= font_size)
+            baseline_distance: 1020,
+            line_spacing: 600,
+            vertical_pos: SHAPE_H_HU + 600, // vpos after previous line (lh + ls)
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let paragraphs = vec![para0, para1];
+    let composed: Vec<_> = paragraphs.iter().map(|p| compose_paragraph(p)).collect();
+
+    // Provide a char_style with font_size=16px so max_fs > 0 in the layout loop.
+    let styles = ResolvedStyleSet {
+        char_styles: vec![ResolvedCharStyle {
+            font_size: FONT_SIZE_PX,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+
+    let engine = LayoutEngine::with_default_dpi();
+    let layout = PageLayoutInfo::from_page_def_default(&a4_page_def(), &ColumnDef::default());
+
+    let page_content = PageContent {
+        page_index: 0,
+        page_number: 0,
+        section_index: 0,
+        layout,
+        column_contents: vec![ColumnContent {
+            column_index: 0,
+            items: vec![
+                PageItem::FullParagraph { para_index: 0 },
+                PageItem::FullParagraph { para_index: 1 },
+            ],
+            zone_layout: None,
+            zone_y_offset: 0.0,
+            wrap_around_paras: Vec::new(),
+            used_height: 0.0,
+            wrap_anchors: std::collections::HashMap::new(),
+        }],
+        active_header: None,
+        active_footer: None,
+        page_number_pos: None,
+        page_hide: None,
+        footnotes: Vec::new(),
+        active_master_page: None,
+        extra_master_pages: Vec::new(),
+    };
+
+    let tree = engine.build_render_tree(
+        &page_content,
+        &paragraphs,
+        &paragraphs,
+        &paragraphs,
+        &composed,
+        &styles,
+        &FootnoteShape::default(),
+        &[],
+        None,
+        &[],
+        None,
+        0,
+        &[],
+    );
+
+    // Find the Body > Column node
+    let body = tree.root.children.iter()
+        .find(|n| matches!(n.node_type, RenderNodeType::Body { .. }))
+        .expect("Body node missing");
+    let col = body.children.iter()
+        .find(|n| matches!(n.node_type, RenderNodeType::Column(_)))
+        .expect("Column node missing");
+
+    let textlines = collect_textline_bboxes(col);
+    assert!(
+        textlines.len() >= 2,
+        "Expected at least 2 TextLine nodes, got {}",
+        textlines.len()
+    );
+
+    let shape_h_px = hwpunit_to_px(SHAPE_H_HU, 96.0);
+    let col_y = col.bbox.y;
+    for (i, bb) in textlines.iter().enumerate() {
+        eprintln!("  textline[{}]: y={:.1} h={:.1} bottom={:.1}", i, bb.y, bb.height, bb.y + bb.height);
+    }
+
+    // ── Assertion 1: line 0 height accommodates the tall shape ──
+    // The TextLine node for para 0 must have bbox.height >= shape_h_px (80px).
+    // Before the fix: line_height is overridden to max_fs*1.2 ≈ 19px (FAIL).
+    // After the fix:  line_height = raw_lh = 80px (PASS).
+    //
+    // Note: the line node y may be shifted (text_y offset), so we check
+    // that the node bottom (y + height) is at least col_y + shape_h_px.
+    let line0 = textlines[0];
+    assert!(
+        line0.height >= shape_h_px - 1.0,
+        "TextLine 0 height ({:.1}px) must be >= shape_h ({:.1}px). \
+         Bug: tall tac_shape line_height is not grown to raw_lh.",
+        line0.height, shape_h_px,
+    );
+
+    // ── Assertion 2: para 1 starts below the shape ──
+    // Even if vpos-correction heuristic adjusts para 1, the shape's TextLine
+    // height must reflect the true line height so downstream rendering
+    // (SVG viewBox, clip regions) is correct.
+    // The second TextLine must start at or after col_y + shape_h_px.
+    let line1 = textlines[1];
+    assert!(
+        line1.y >= col_y + shape_h_px - 1.0,
+        "Para 1 TextLine y ({:.1}) must be >= col_y ({:.1}) + shape_h ({:.1}) = {:.1}. \
+         Bug: y-advance after tall tac_shape line is too small.",
+        line1.y, col_y, shape_h_px, col_y + shape_h_px,
+    );
+}

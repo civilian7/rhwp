@@ -818,20 +818,13 @@ impl LayoutEngine {
                 let ls_type = para_style.map(|s| s.line_spacing_type).unwrap_or(LineSpacingType::Percent);
                 crate::renderer::corrected_line_height(raw_lh, max_fs, ls_type, ls_val)
             };
-            // 인라인 Shape(글상자)가 있는 줄: line_height에 Shape 높이가 포함됨
-            // Shape는 별도 패스에서 para_y 기준으로 렌더링되므로,
-            // 텍스트의 y와 line_height를 폰트 기반으로 보정하여 baseline 정렬
-            let has_tac_shape = !tac_offsets_px.is_empty() && para.map(|p| {
-                tac_offsets_px.iter().any(|(_, _, ci)| {
-                    p.controls.get(*ci).map(|c| matches!(c, Control::Shape(_))).unwrap_or(false)
-                })
-            }).unwrap_or(false);
-            let (line_height, baseline) = if has_tac_shape && raw_lh > max_fs * 1.5 {
-                // Shape 높이가 line_height에 포함 → 폰트 기반 line_height 사용
-                let font_lh = max_fs * 1.2; // 폰트 크기의 120%
-                let font_bl = max_fs * 0.85;
-                (font_lh, ensure_min_baseline(font_bl, max_fs))
-            } else {
+            // 인라인 Shape(글상자)가 있는 줄: HWP LineSeg 의 line_height / baseline_distance 를
+            // 그대로 사용한다. Hancom 은 treat_as_char Shape 가 텍스트보다 높은 경우
+            // line_height 를 Shape 높이만큼 늘리고, baseline_distance 를 Shape 하단에 맞춰
+            // 인코딩하므로 raw_lh / baseline 을 그대로 써야 fidelity 가 보장된다.
+            // (이전에 폰트 기반 line_height 로 줄여 쓰던 코드는 y-advance 가 Shape 높이보다
+            // 작아져 다음 줄이 Shape 안으로 파고드는 회귀를 일으켰다.)
+            let (line_height, baseline) = {
                 (line_height, ensure_min_baseline(
                     hwpunit_to_px(comp_line.baseline_distance, self.dpi), max_fs))
             };
@@ -888,14 +881,12 @@ impl LayoutEngine {
                 (col_area.x, col_area.width)
             };
 
-            // 인라인 Shape가 있는 줄: 텍스트 y를 Shape 하단 baseline에 맞춤
-            let text_y = if has_tac_shape && raw_lh > max_fs * 1.5 {
-                // raw_lh는 Shape 높이 포함 원본 줄 높이, line_height는 폰트 기반 보정 높이
-                // 텍스트를 Shape 하단 근처로 이동 (Shape 높이 - 폰트 줄 높이)
-                y + (raw_lh - line_height).max(0.0)
-            } else {
-                y
-            };
+            // 텍스트 줄 시작 y: baseline_distance 가 line_height 보다 작으면
+            // 텍스트가 줄 하단에 위치하도록 오프셋 적용.
+            // (treat_as_char Shape 로 인해 line_height 가 커진 경우,
+            //  baseline_distance 는 Shape 하단에 맞춰져 있으므로
+            //  텍스트가 자연스럽게 Shape 아래 배치된다.)
+            let text_y = y;
             // Task #332 Stage 4b: clamp 제거. 단 하단을 초과하는 줄은 그대로 그린다
             // (시각 경계 약간 넘김 허용). 기존의 `text_y = col_bottom - line_height`
             // 클램프는 여러 overflow 줄을 같은 y 에 piling 해 글자 겹침을 만들었으나,
