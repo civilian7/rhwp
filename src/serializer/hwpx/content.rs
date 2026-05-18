@@ -63,6 +63,7 @@ pub fn write_content_hpf(
     bin_data: &[BinDataEntry],
     master_items: &[(String, String)],
     original_content_hpf: Option<&[u8]>,
+    summary: Option<&crate::model::summary_info::SummaryInfo>,
 ) -> Result<Vec<u8>, SerializeError> {
     // 원본 metadata 블록(있으면) — 본문과 무관한 저작자/일자/주제 보존용.
     let original_str = original_content_hpf.and_then(|b| std::str::from_utf8(b).ok());
@@ -110,7 +111,47 @@ pub fn write_content_hpf(
 
     // <opf:metadata> — 원본 블록이 있으면 그대로 splice(저작자/일자/주제 보존),
     // 없으면(HWP5 등) 하드코딩 기본값으로 폴백.
-    if let Some(meta) = original_metadata {
+    // 요약 정보가 명시돼 있으면 그것이 이긴다 — 호출자가 일부러 넣은 값이다.
+    if let Some(s) = summary {
+        start_tag_attrs(&mut w, "opf:metadata", &[])?;
+        let title = s.title.as_str();
+        if title.is_empty() {
+            empty_tag(&mut w, "opf:title", &[])?;
+        } else {
+            start_tag_attrs(&mut w, "opf:title", &[])?;
+            text(&mut w, title)?;
+            end_tag(&mut w, "opf:title")?;
+        }
+        start_tag_attrs(&mut w, "opf:language", &[])?;
+        text(&mut w, "ko")?;
+        end_tag(&mut w, "opf:language")?;
+        let creator = if s.author.is_empty() {
+            "rhwp"
+        } else {
+            s.author.as_str()
+        };
+        start_tag_attrs(&mut w, "opf:meta", &[("name", "creator"), ("content", "text")])?;
+        text(&mut w, creator)?;
+        end_tag(&mut w, "opf:meta")?;
+        if !s.subject.is_empty() {
+            start_tag_attrs(&mut w, "opf:meta", &[("name", "subject"), ("content", "text")])?;
+            text(&mut w, &s.subject)?;
+            end_tag(&mut w, "opf:meta")?;
+        }
+        if !s.keywords.is_empty() {
+            start_tag_attrs(&mut w, "opf:meta", &[("name", "keyword"), ("content", "text")])?;
+            text(&mut w, &s.keywords)?;
+            end_tag(&mut w, "opf:meta")?;
+        }
+        if !s.comments.is_empty() {
+            start_tag_attrs(&mut w, "opf:meta", &[("name", "description"), ("content", "text")])?;
+            text(&mut w, &s.comments)?;
+            end_tag(&mut w, "opf:meta")?;
+        }
+        empty_tag(&mut w, "opf:meta", &[("name", "CreatedDate"), ("content", "text")])?;
+        empty_tag(&mut w, "opf:meta", &[("name", "ModifiedDate"), ("content", "text")])?;
+        end_tag(&mut w, "opf:metadata")?;
+    } else if let Some(meta) = original_metadata {
         // quick_xml Writer 가 동기 쓰기이므로 현재 위치에 raw 바이트를 직접 기록한다.
         w.get_mut()
             .write_all(meta.as_bytes())
@@ -262,6 +303,7 @@ mod tests {
             &[],
             &[],
             Some(original.as_bytes()),
+            None,
         )
         .expect("serialize");
         let s = String::from_utf8(out).expect("utf8");
@@ -297,7 +339,7 @@ mod tests {
     /// 원본이 없으면(HWP5 등) 하드코딩 metadata 로 폴백한다.
     #[test]
     fn metadata_falls_back_when_no_original() {
-        let out = write_content_hpf(&["Contents/section0.xml".to_string()], &[], &[], None)
+        let out = write_content_hpf(&["Contents/section0.xml".to_string()], &[], &[], None, None)
             .expect("serialize");
         let s = String::from_utf8(out).expect("utf8");
         assert!(s.contains(r#"<opf:meta name="creator" content="text">rhwp</opf:meta>"#));

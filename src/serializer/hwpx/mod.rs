@@ -247,6 +247,7 @@ pub fn serialize_hwpx_with_report(doc: &Document) -> Result<SerializedDocument, 
         &content_bin_entries,
         &master_items,
         doc.hwpx_aux_entry("Contents/content.hpf"),
+        doc.summary_info.as_ref(),
     )?;
     z.write_deflated("Contents/content.hpf", &content_hpf)?;
 
