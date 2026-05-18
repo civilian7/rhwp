@@ -168,10 +168,10 @@ impl DocumentCore {
         let mut s = String::new();
         let _ = write!(
             s,
-            r#"{{"kind":"form","name":{},"type":"{}","page":{},"bbox":{{"x":{:.1},"y":{:.1},"w":{:.1},"h":{:.1}}},"value":{},"options":{},"locator":{}}}"#,
+            r#"{{"kind":"form","name":{},"type":"{}","page":{},"bbox":{{"x":{:.1},"y":{:.1},"w":{:.1},"h":{:.1}}},"value":{},"options":{},"readOnly":{},"locator":{}}}"#,
             json_str(&form.name), type_str, page_num,
             bbox.x, bbox.y, bbox.width, bbox.height,
-            value_json, options_json, locator,
+            value_json, options_json, !form.enabled, locator,
         );
         s
     }
@@ -238,7 +238,7 @@ fn field_entry_json(
         None => "null".to_string(),
     };
     format!(
-        r#"{{"kind":"field","name":{},"type":"text","page":{},"bbox":{},"value":{},"options":[],"locator":{{"kind":"field","fieldId":{}}}}}"#,
+        r#"{{"kind":"field","name":{},"type":"text","page":{},"bbox":{},"value":{},"options":[],"readOnly":false,"locator":{{"kind":"field","fieldId":{}}}}}"#,
         json_str(name), page_num, bbox_json, json_str(value), field.field_id,
     )
 }
