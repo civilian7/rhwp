@@ -3747,6 +3747,11 @@ impl DocumentCore {
         let equation = Equation {
             common: CommonObjAttr {
                 ctrl_id: CTRL_EQUATION,
+                // 한컴 수식 표준 CommonObjAttr 속성값 (실제 한컴 파일에서 확인).
+                // bit0=글자처럼 취급(treat as char) + 위치/크기 기준 비트.
+                // serialize_common_obj_attr 는 이 raw attr 을 기록하므로 반드시 설정해야 한다
+                // (treat_as_char bool 만으로는 직렬화되지 않음).
+                attr: 0x0C2A2311,
                 treat_as_char: true,
                 width: 0,
                 height: 0,
@@ -3922,5 +3927,60 @@ mod resize_clamp_tests {
         let common = shape_common(&core, para, ctrl);
         assert_eq!(common.width, 12000);
         assert_eq!(common.height, 8000);
+    }
+}
+
+#[cfg(test)]
+mod equation_attr_tests {
+    use super::*;
+    use crate::model::document::{Document, Section, SectionDef};
+    use crate::model::page::PageDef;
+
+    fn make_test_core() -> DocumentCore {
+        let mut doc = Document::default();
+        doc.sections.push(Section {
+            section_def: SectionDef {
+                page_def: PageDef {
+                    width: 59528,
+                    height: 84188,
+                    margin_left: 8504,
+                    margin_right: 8504,
+                    margin_top: 5668,
+                    margin_bottom: 4252,
+                    margin_header: 4252,
+                    margin_footer: 4252,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            paragraphs: vec![Paragraph::default()],
+            raw_stream: None,
+        });
+        let mut core = DocumentCore::new_empty();
+        core.set_document(doc);
+        core
+    }
+
+    /// insert_equation_native 로 삽입한 수식 컨트롤의 CommonObjAttr.attr 에
+    /// bit 0 (글자처럼 취급) 이 반드시 설정되어야 한다.
+    /// 이 비트가 없으면 한컴 오피스가 수식을 페이지 상단 플로팅 객체로 렌더링한다.
+    #[test]
+    fn inserted_equation_has_treat_as_char_attr() {
+        let mut core = make_test_core();
+
+        core.insert_equation_native(0, 0, 0, "x^2", 1000, 0)
+            .expect("insert_equation_native should succeed");
+
+        let para = &core.document.sections[0].paragraphs[0];
+        let equation = para.controls.iter().find_map(|c| {
+            if let Control::Equation(eq) = c { Some(eq) } else { None }
+        }).expect("수식 컨트롤이 문단에 존재해야 한다");
+
+        assert_eq!(
+            equation.common.attr & 0x01,
+            0x01,
+            "CommonObjAttr.attr 의 bit0 (글자처럼 취급) 이 설정되어야 한다. 실제 attr = 0x{:08X}",
+            equation.common.attr
+        );
     }
 }
