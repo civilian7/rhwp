@@ -67,6 +67,7 @@ fn test_serialize_hwp_cfb_streams() {
         preview: None,
         bin_data_content: Vec::new(),
         extra_streams: Vec::new(),
+        summary_info: None,
     };
 
     let bytes = serialize_hwp(&doc).unwrap();
@@ -108,6 +109,7 @@ fn test_serialize_hwp_compressed() {
         preview: None,
         bin_data_content: Vec::new(),
         extra_streams: Vec::new(),
+        summary_info: None,
     };
 
     let bytes = serialize_hwp(&doc).unwrap();
@@ -201,6 +203,7 @@ fn test_full_roundtrip_uncompressed() {
         preview: None,
         bin_data_content: Vec::new(),
         extra_streams: Vec::new(),
+        summary_info: None,
     };
 
     // Document → HWP bytes
@@ -278,6 +281,7 @@ fn test_full_roundtrip_compressed() {
         preview: None,
         bin_data_content: Vec::new(),
         extra_streams: Vec::new(),
+        summary_info: None,
     };
 
     // Document → HWP bytes (compressed)
