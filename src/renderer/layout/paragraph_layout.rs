@@ -525,6 +525,7 @@ impl LayoutEngine {
                         );
                         col_node.children.push(run_node);
                     }
+
                 }
             }
 
@@ -2067,6 +2068,44 @@ impl LayoutEngine {
                             BoundingBox::new(x, y, 0.0, line_height),
                         );
                         line_node.children.push(sub_run_node);
+                    }
+
+                    // TAC 경로에서 run_char_end 위치의 각주 마커 처리.
+                    // 비-TAC 경로의 run_fn_markers 로직(is_last && fpos == run_char_end 조건)과 동일한
+                    // 처리가 필요하지만, TAC 경로에서는 그 로직이 실행되지 않으므로 여기서 보완한다.
+                    if is_last_run {
+                        for (fni, &(fpos, fnum, fctrl)) in fn_positions.iter().enumerate() {
+                            if !fn_marker_inserted[fni] && fpos == run_char_end {
+                                fn_marker_inserted[fni] = true;
+                                let fn_text = format!("{})", fnum);
+                                let base_ts = &text_style;
+                                let sup_size = (base_ts.font_size * 0.55).max(7.0);
+                                let sup_ts = TextStyle {
+                                    font_size: sup_size,
+                                    font_family: base_ts.font_family.clone(),
+                                    color: base_ts.color,
+                                    ..Default::default()
+                                };
+                                let sup_w = estimate_text_width(&fn_text, &sup_ts);
+                                let fid = tree.next_id();
+                                let fn_node = RenderNode::new(
+                                    fid,
+                                    RenderNodeType::FootnoteMarker(FootnoteMarkerNode {
+                                        number: fnum,
+                                        text: fn_text,
+                                        base_font_size: base_ts.font_size,
+                                        font_family: base_ts.font_family.clone(),
+                                        color: base_ts.color,
+                                        section_index,
+                                        para_index,
+                                        control_index: fctrl,
+                                    }),
+                                    BoundingBox::new(x, y, sup_w, line_height),
+                                );
+                                line_node.children.push(fn_node);
+                                x += sup_w;
+                            }
+                        }
                     }
                     // x는 이미 sub-run 루프에서 갱신됨 (x += full_width 생략)
                 }

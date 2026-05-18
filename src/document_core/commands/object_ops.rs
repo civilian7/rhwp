@@ -3984,3 +3984,73 @@ mod equation_attr_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod footnote_end_of_para_tests {
+    use super::*;
+
+    fn has_footnote_marker(node: &crate::renderer::render_tree::RenderNode) -> bool {
+        use crate::renderer::render_tree::RenderNodeType;
+        if matches!(node.node_type, RenderNodeType::FootnoteMarker(_)) {
+            return true;
+        }
+        node.children.iter().any(has_footnote_marker)
+    }
+
+    /// 각주 마커가 문단 텍스트 끝 위치에 삽입된 경우 렌더 트리에 FootnoteMarker 노드가
+    /// 생성되어야 한다 (순수 텍스트 문단 경우 — layout_composed_paragraph 경로).
+    #[test]
+    fn test_footnote_marker_at_end_of_paragraph_text() {
+        let mut core = DocumentCore::new_empty();
+        core.create_blank_document_native().unwrap();
+
+        let text = "Hello";
+        core.insert_text_native(0, 0, 0, text).unwrap();
+
+        let text_len = core.document.sections[0].paragraphs[0].text.chars().count();
+        assert_eq!(text_len, 5, "삽입된 텍스트 길이");
+
+        core.insert_footnote_native(0, 0, text_len).unwrap();
+
+        let tree = core.build_page_tree(0).unwrap();
+        assert!(
+            has_footnote_marker(&tree.root),
+            "문단 텍스트 끝에 삽입된 각주의 FootnoteMarker 노드가 렌더 트리에 없음 (순수 텍스트 경로)"
+        );
+    }
+
+    /// 인라인 표(treat_as_char)가 있는 문단에서 각주 마커가 텍스트 끝 위치에 있을 때
+    /// FootnoteMarker 노드가 생성되어야 한다.
+    ///
+    /// 재현: "Hi" 텍스트 → 인라인 표 → 텍스트 끝 위치에 각주.
+    /// layout_composed_paragraph 의 TAC 렌더링 경로는 run_char_end 위치의 각주를
+    /// 처리하지 못하는 버그가 있었다.
+    #[test]
+    fn test_footnote_marker_at_end_of_paragraph_with_inline_table() {
+        let mut core = DocumentCore::new_empty();
+        core.create_blank_document_native().unwrap();
+
+        // 문단 0에 텍스트 삽입
+        let text = "Hi";
+        core.insert_text_native(0, 0, 0, text).unwrap();
+        let text_len = core.document.sections[0].paragraphs[0].text.chars().count();
+        assert_eq!(text_len, 2, "삽입된 텍스트 길이");
+
+        // 텍스트 앞(char_offset 0)에 작은 인라인 표 삽입 (treat_as_char, 너비 5000 HWP unit)
+        // 표 너비 5000 << 세그먼트 너비(~42520), is_tac_table_inline → true
+        core.create_table_ex_native(0, 0, 0, 1, 1, true, Some(&[5000])).unwrap();
+
+        // 현재 텍스트 길이 재조회 (표 삽입 후 텍스트 위치는 변하지 않음)
+        let text_len_after = core.document.sections[0].paragraphs[0].text.chars().count();
+
+        // 텍스트 끝(char_offset == text_len)에 각주 삽입
+        core.insert_footnote_native(0, 0, text_len_after).unwrap();
+
+        // 렌더 트리 빌드 후 FootnoteMarker 노드 존재 확인
+        let tree = core.build_page_tree(0).unwrap();
+        assert!(
+            has_footnote_marker(&tree.root),
+            "인라인 표 문단에서 텍스트 끝에 삽입된 각주의 FootnoteMarker 노드가 렌더 트리에 없음"
+        );
+    }
+}
