@@ -87,6 +87,39 @@ impl DocumentCore {
             entries.push(self.form_entry_json(form, bbox, page_num));
         }
 
+        // 2. 누름틀(ClickHere) 필드
+        //  2a. 페이지에 등장하는 TextRun 을 (구역,문단) 키별로 수집
+        use std::collections::HashMap;
+        let mut runs_by_para: HashMap<(usize, usize), Vec<RunRect>> = HashMap::new();
+        collect_text_runs(&tree.root, &mut runs_by_para);
+
+        //  2b. 해당 문단들의 ClickHere field_ranges 에 대해 bbox 산출
+        for ((sec, para), runs) in &runs_by_para {
+            let p = match self.document.sections.get(*sec)
+                .and_then(|s| s.paragraphs.get(*para))
+            {
+                Some(p) => p,
+                None => continue,
+            };
+            let chars: Vec<char> = p.text.chars().collect();
+            for fr in &p.field_ranges {
+                let field = match p.controls.get(fr.control_idx) {
+                    Some(crate::model::control::Control::Field(f))
+                        if f.field_type == crate::model::control::FieldType::ClickHere => f,
+                    _ => continue,
+                };
+                let bbox = field_bbox_from_runs(runs, fr.start_char_idx, fr.end_char_idx);
+                let value: String = if fr.start_char_idx < fr.end_char_idx
+                    && fr.end_char_idx <= chars.len()
+                {
+                    chars[fr.start_char_idx..fr.end_char_idx].iter().collect()
+                } else {
+                    String::new()
+                };
+                entries.push(field_entry_json(field, &value, bbox.as_ref(), page_num));
+            }
+        }
+
         Ok(format!("[{}]", entries.join(",")))
     }
 
@@ -155,6 +188,60 @@ fn collect_form_nodes<'a>(
     for child in &node.children {
         collect_form_nodes(child, out);
     }
+}
+
+use crate::renderer::render_tree::TextRunNode;
+use crate::renderer::layout::compute_char_positions;
+use crate::model::control::Field;
+
+/// 렌더 트리를 순회하여 본문(셀 밖) TextRun 을 (구역,문단) 키로 수집한다.
+///
+/// 셀/글상자 내부 TextRun(`cell_context.is_some()`)은 이번 범위에서 제외한다
+/// — 누름틀의 셀 내부 위치 해소는 후속 작업.
+fn collect_text_runs(
+    node: &RenderNode,
+    out: &mut std::collections::HashMap<(usize, usize), Vec<RunRect>>,
+) {
+    if let RenderNodeType::TextRun(ref tr) = node.node_type {
+        if tr.cell_context.is_none() {
+            if let (Some(sec), Some(para), Some(cs)) =
+                (tr.section_index, tr.para_index, tr.char_start)
+            {
+                let char_xs = compute_char_positions(&tr.text, &tr.style);
+                let char_count = tr.text.chars().count();
+                out.entry((sec, para)).or_default().push(RunRect {
+                    bbox: node.bbox,
+                    char_start: cs,
+                    char_count,
+                    char_xs,
+                });
+            }
+        }
+    }
+    for child in &node.children {
+        collect_text_runs(child, out);
+    }
+}
+
+/// 누름틀 필드 1개를 JSON 객체 문자열로 직렬화한다.
+fn field_entry_json(
+    field: &Field,
+    value: &str,
+    bbox: Option<&BoundingBox>,
+    page_num: u32,
+) -> String {
+    let name = field.field_name().unwrap_or("");
+    let bbox_json = match bbox {
+        Some(b) => format!(
+            r#"{{"x":{:.1},"y":{:.1},"w":{:.1},"h":{:.1}}}"#,
+            b.x, b.y, b.width, b.height,
+        ),
+        None => "null".to_string(),
+    };
+    format!(
+        r#"{{"kind":"field","name":{},"type":"text","page":{},"bbox":{},"value":{},"options":[],"locator":{{"kind":"field","fieldId":{}}}}}"#,
+        json_str(name), page_num, bbox_json, json_str(value), field.field_id,
+    )
 }
 
 /// 문자열을 JSON 문자열 리터럴(따옴표 포함)로 직렬화한다.
@@ -240,6 +327,27 @@ mod tests {
     fn no_overlap_returns_none() {
         let runs = vec![run(0, 5, 100.0, 50.0, 8.0)];
         assert!(field_bbox_from_runs(&runs, 10, 12).is_none());
+    }
+
+    #[test]
+    fn get_page_input_fields_returns_valid_json() {
+        use crate::wasm_api::HwpDocument;
+        let bytes = std::fs::read("samples/hwpx/form-002.hwpx")
+            .expect("form-002.hwpx 읽기 실패");
+        let doc = HwpDocument::from_bytes(&bytes).expect("파싱 실패");
+        let json = doc.get_page_input_fields_native(0).expect("쿼리 실패");
+        // 유효한 JSON 배열로 파싱 가능해야 한다
+        let parsed: serde_json::Value =
+            serde_json::from_str(&json).expect("유효한 JSON 아님");
+        assert!(parsed.is_array());
+        // 각 항목은 kind/name/type/locator/bbox 키를 모두 가진다
+        for item in parsed.as_array().unwrap() {
+            assert!(item.get("kind").is_some());
+            assert!(item.get("name").is_some());
+            assert!(item.get("type").is_some());
+            assert!(item.get("locator").is_some());
+            assert!(item.get("bbox").is_some()); // 값 또는 null
+        }
     }
 
     #[test]
