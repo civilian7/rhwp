@@ -369,7 +369,7 @@ fn decode_hwp_script(extra_streams: &[(String, Vec<u8>)]) -> Option<String> {
 /// 스크립트에서 ComboBox InsertString 패턴을 추출하여 항목 목록을 반환한다.
 ///
 /// 패턴: `컨트롤이름.InsertString("항목텍스트", 인덱스);`
-fn extract_combobox_items_from_script(
+pub(crate) fn extract_combobox_items_from_script(
     extra_streams: &[(String, Vec<u8>)],
     control_name: &str,
 ) -> Vec<String> {

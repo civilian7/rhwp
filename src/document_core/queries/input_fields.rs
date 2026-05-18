@@ -3,7 +3,12 @@
 //! 웹 폼 필러가 입력 위젯을 배치할 수 있도록, 한 페이지의 모든 입력 항목을
 //! 화면 좌표(bbox)와 함께 JSON 배열로 반환한다.
 
-use crate::renderer::render_tree::BoundingBox;
+use std::fmt::Write;
+
+use crate::document_core::DocumentCore;
+use crate::error::HwpError;
+use crate::model::control::FormType;
+use crate::renderer::render_tree::{BoundingBox, FormObjectNode, RenderNode, RenderNodeType};
 
 /// 한 TextRun의 화면 사각형 + 문단 내 문자 범위.
 ///
@@ -58,6 +63,117 @@ pub(crate) fn field_bbox_from_runs(
         });
     }
     acc
+}
+
+impl DocumentCore {
+    /// 한 페이지의 모든 입력 항목(누름틀 + 양식 개체)을 bbox와 함께
+    /// JSON 배열로 반환한다.
+    ///
+    /// 각 항목: `{kind, name, type, page, bbox, value, options, locator}`.
+    /// `kind`는 `"form"` 또는 `"field"`. `bbox`는 산출 실패 시 `null`.
+    pub fn get_page_input_fields_native(&self, page_num: u32) -> Result<String, HwpError> {
+        let tree = self.build_page_tree_cached(page_num)?;
+
+        // 1. 양식 개체 노드 수집
+        let mut form_nodes: Vec<(&FormObjectNode, BoundingBox)> = Vec::new();
+        collect_form_nodes(&tree.root, &mut form_nodes);
+
+        let mut entries: Vec<String> = Vec::new();
+        for (form, bbox) in &form_nodes {
+            // PushButton 은 입력 항목이 아니므로 제외
+            if form.form_type == FormType::PushButton {
+                continue;
+            }
+            entries.push(self.form_entry_json(form, bbox, page_num));
+        }
+
+        Ok(format!("[{}]", entries.join(",")))
+    }
+
+    /// 양식 개체 1개를 JSON 객체 문자열로 직렬화한다.
+    fn form_entry_json(
+        &self,
+        form: &FormObjectNode,
+        bbox: &BoundingBox,
+        page_num: u32,
+    ) -> String {
+        let type_str = match form.form_type {
+            FormType::Edit => "text",
+            FormType::CheckBox => "checkbox",
+            FormType::ComboBox => "combo",
+            FormType::RadioButton => "radio",
+            FormType::PushButton => "button",
+        };
+        // 값: CheckBox/RadioButton 은 정수 value, Edit/ComboBox 는 text
+        let value_json = match form.form_type {
+            FormType::CheckBox | FormType::RadioButton => form.value.to_string(),
+            _ => json_str(&form.text),
+        };
+        // 콤보 항목
+        let options_json = if form.form_type == FormType::ComboBox {
+            let items = super::form_query::extract_combobox_items_from_script(
+                &self.document.extra_streams,
+                &form.name,
+            );
+            let arr: Vec<String> = items.iter().map(|s| json_str(s)).collect();
+            format!("[{}]", arr.join(","))
+        } else {
+            "[]".to_string()
+        };
+        // locator: setFormValue / setFormValueInCell 호출용 좌표
+        let locator = if let Some((tpi, tci, cidx, cpi)) = form.cell_location {
+            format!(
+                r#"{{"kind":"cellForm","sec":{},"tablePara":{},"tableCi":{},"cellIdx":{},"cellPara":{},"formCi":{}}}"#,
+                form.section_index, tpi, tci, cidx, cpi, form.control_index,
+            )
+        } else {
+            format!(
+                r#"{{"kind":"form","sec":{},"para":{},"ci":{}}}"#,
+                form.section_index, form.para_index, form.control_index,
+            )
+        };
+        let mut s = String::new();
+        let _ = write!(
+            s,
+            r#"{{"kind":"form","name":{},"type":"{}","page":{},"bbox":{{"x":{:.1},"y":{:.1},"w":{:.1},"h":{:.1}}},"value":{},"options":{},"locator":{}}}"#,
+            json_str(&form.name), type_str, page_num,
+            bbox.x, bbox.y, bbox.width, bbox.height,
+            value_json, options_json, locator,
+        );
+        s
+    }
+}
+
+/// 렌더 트리를 재귀 순회하여 모든 FormObject 노드를 수집한다.
+fn collect_form_nodes<'a>(
+    node: &'a RenderNode,
+    out: &mut Vec<(&'a FormObjectNode, BoundingBox)>,
+) {
+    if let RenderNodeType::FormObject(ref form) = node.node_type {
+        out.push((form, node.bbox));
+    }
+    for child in &node.children {
+        collect_form_nodes(child, out);
+    }
+}
+
+/// 문자열을 JSON 문자열 리터럴(따옴표 포함)로 직렬화한다.
+fn json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// 두 박스를 포함하는 최소 박스.
@@ -124,5 +240,19 @@ mod tests {
     fn no_overlap_returns_none() {
         let runs = vec![run(0, 5, 100.0, 50.0, 8.0)];
         assert!(field_bbox_from_runs(&runs, 10, 12).is_none());
+    }
+
+    #[test]
+    fn form_002_lists_form_objects() {
+        use crate::wasm_api::HwpDocument;
+        let bytes = std::fs::read("samples/hwpx/form-002.hwpx")
+            .expect("form-002.hwpx 읽기 실패");
+        let doc = HwpDocument::from_bytes(&bytes).expect("파싱 실패");
+        let json = doc.get_page_input_fields_native(0).expect("쿼리 실패");
+        // 유효한 JSON 배열이며, 양식 개체가 1개 이상
+        assert!(json.starts_with('['), "배열이 아님: {}", json);
+        assert!(json.contains("\"kind\":\"form\""), "form 항목 없음: {}", json);
+        // 각 form 항목은 type 키를 가진다
+        assert!(json.contains("\"type\":"));
     }
 }
