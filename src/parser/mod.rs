@@ -189,6 +189,7 @@ fn parse_hwp_with_cfb(mut cfb: cfb_reader::CfbReader, _raw_data: &[u8]) -> Resul
         preview,
         bin_data_content,
         extra_streams,
+        summary_info: None,
     };
 
     // 자동 번호 할당 (문서 전체에서 순차적으로)
@@ -346,6 +347,7 @@ fn parse_hwp_with_lenient(lenient: cfb_reader::LenientCfbReader, _raw_data: &[u8
         preview: None,
         bin_data_content,
         extra_streams: Vec::new(),
+        summary_info: None,
     };
 
     assign_auto_numbers(&mut doc);

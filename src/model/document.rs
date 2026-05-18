@@ -7,6 +7,7 @@ use super::header_footer::MasterPage;
 use super::page::{PageDef, PageBorderFill};
 use super::paragraph::Paragraph;
 use super::style::{CharShape, ParaShape, Style, BorderFill, Font, TabDef, Numbering, Bullet};
+use super::summary_info::SummaryInfo;
 
 /// 파서가 모델링하지 않는 원시 레코드 (라운드트립 보존용)
 #[derive(Debug, Clone, Default)]
@@ -37,6 +38,8 @@ pub struct Document {
     /// 파서가 모델링하지 않는 추가 CFB 스트림 (라운드트립 보존용)
     /// (스트림 경로, 데이터)
     pub extra_streams: Vec<(String, Vec<u8>)>,
+    /// 문서 요약 정보 (없으면 직렬화 시 기존 스트림 유지)
+    pub summary_info: Option<SummaryInfo>,
 }
 
 /// 미리보기 데이터 (PrvImage, PrvText 스트림)

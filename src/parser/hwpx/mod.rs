@@ -163,6 +163,7 @@ pub fn parse_hwpx(data: &[u8]) -> Result<Document, HwpxError> {
         preview: None,
         bin_data_content,
         extra_streams: Vec::new(),
+        summary_info: None,
     };
 
     Ok(doc)

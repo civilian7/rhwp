@@ -15,6 +15,7 @@ pub mod paragraph;
 pub mod path;
 pub mod shape;
 pub mod style;
+pub mod summary_info;
 pub mod table;
 
 /// HWP 내부 단위 (1/7200 인치, 부호 없음)
