@@ -1239,6 +1239,29 @@ impl HwpDocument {
         self.core.get_document_info()
     }
 
+    /// 요약 정보를 JSON으로 받아 설정한다. 결과 JSON 문자열을 반환한다.
+    ///
+    /// 입력 예: {"title":"...","subject":"...","author":"...",
+    ///          "keywords":"...","comments":"...","lastSavedBy":"..."}
+    /// 누락 필드는 빈 문자열로 처리된다.
+    pub fn set_summary_info_native(&mut self, json: &str) -> Result<String, String> {
+        let v: serde_json::Value = serde_json::from_str(json)
+            .map_err(|e| format!("요약 정보 JSON 파싱 실패 - {}", e))?;
+        let get = |key: &str| -> String {
+            v.get(key).and_then(|x| x.as_str()).unwrap_or("").to_string()
+        };
+        let info = crate::model::summary_info::SummaryInfo {
+            title: get("title"),
+            subject: get("subject"),
+            author: get("author"),
+            keywords: get("keywords"),
+            comments: get("comments"),
+            last_saved_by: get("lastSavedBy"),
+        };
+        self.core.document.summary_info = Some(info);
+        Ok("{\"ok\":true}".to_string())
+    }
+
     /// 특정 페이지의 텍스트 레이아웃 정보를 JSON 문자열로 반환한다.
     ///
     /// 각 TextRun의 위치, 텍스트, 글자별 X 좌표 경계값을 포함한다.
