@@ -38,6 +38,21 @@ pub fn serialize_hwp(doc: &Document) -> Result<Vec<u8>, SerializeError> {
     // 4. 압축 여부 결정
     let compressed = doc.header.compressed;
 
+    // 4.5. 요약 정보가 설정돼 있으면 \x05HwpSummaryInformation 스트림 병합/교체
+    let mut merged_streams: Vec<(String, Vec<u8>)> = doc.extra_streams.clone();
+    if let Some(ref info) = doc.summary_info {
+        let summary_bytes = super::summary_info::build_hwp_summary_stream(info);
+        let path = "/\u{0005}HwpSummaryInformation".to_string();
+        if let Some(slot) = merged_streams
+            .iter_mut()
+            .find(|(p, _)| p.ends_with("HwpSummaryInformation"))
+        {
+            slot.1 = summary_bytes;
+        } else {
+            merged_streams.push((path, summary_bytes));
+        }
+    }
+
     // 5. CFB 컨테이너 조립
     write_hwp_cfb(
         &header_bytes,
@@ -46,7 +61,7 @@ pub fn serialize_hwp(doc: &Document) -> Result<Vec<u8>, SerializeError> {
         &doc.doc_info.bin_data_list,
         &doc.bin_data_content,
         &doc.preview,
-        &doc.extra_streams,
+        &merged_streams,
         compressed,
     )
 }
