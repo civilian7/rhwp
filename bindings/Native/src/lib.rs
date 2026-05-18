@@ -599,6 +599,35 @@ pub extern "C" fn rhwp_doc_set_summary_info(
     })
 }
 
+/// 문서를 PDF로 렌더링하여 메모리 버퍼로 반환한다.
+///
+/// 모든 페이지를 SVG로 렌더 후 svg2pdf로 단일 PDF를 생성한다.
+/// 성공 시 `out_ptr`/`out_len`에 버퍼를 기록하고 JSON
+/// `{"ok":true,"bytesLen":N}`를 반환한다. 버퍼는 `rhwp_buffer_free`로 해제한다.
+#[no_mangle]
+pub extern "C" fn rhwp_doc_export_pdf(
+    doc: *mut HwpDocument,
+    out_ptr: *mut *mut u8,
+    out_len: *mut usize,
+) -> *mut c_char {
+    ffi_result(|| {
+        let doc = doc_handle_mut(doc)?;
+        let page_count = doc.page_count();
+        let mut svg_pages: Vec<String> = Vec::with_capacity(page_count as usize);
+        for page in 0..page_count {
+            let svg = doc
+                .render_page_svg_native(page)
+                .map_err(|e| format!("페이지 {} SVG 렌더링 실패 - {:?}", page, e))?;
+            svg_pages.push(svg);
+        }
+        let bytes = rhwp_core::renderer::pdf::svgs_to_pdf(&svg_pages)
+            .map_err(|e| format!("PDF 변환 실패 - {}", e))?;
+        let len = bytes.len();
+        write_buffer(bytes, out_ptr, out_len)?;
+        Ok(format!("{{\"ok\":true,\"bytesLen\":{}}}", len))
+    })
+}
+
 /// 문서의 특정 위치에 표를 삽입한다. 모든 열은 동일 너비로 생성된다.
 #[no_mangle]
 pub extern "C" fn rhwp_doc_create_table(
