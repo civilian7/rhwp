@@ -199,6 +199,21 @@ fn serialize_hwp_inner(
     // 4. 압축 여부 결정
     let compressed = doc.header.compressed;
 
+    // 4.5. 요약 정보가 설정돼 있으면 \x05HwpSummaryInformation 스트림 병합/교체
+    let mut merged_streams: Vec<(String, Vec<u8>)> = doc.extra_streams.clone();
+    if let Some(ref info) = doc.summary_info {
+        let summary_bytes = super::summary_info::build_hwp_summary_stream(info);
+        let path = "/\u{0005}HwpSummaryInformation".to_string();
+        if let Some(slot) = merged_streams
+            .iter_mut()
+            .find(|(p, _)| p.ends_with("HwpSummaryInformation"))
+        {
+            slot.1 = summary_bytes;
+        } else {
+            merged_streams.push((path, summary_bytes));
+        }
+    }
+
     // 5. 미리보기 텍스트 보정
     //
     // preview 는 파싱 원본에서 그대로 실려 온다 (원본 보존 우선). 그러나 내장
@@ -216,7 +231,7 @@ fn serialize_hwp_inner(
         &doc.doc_info.bin_data_list,
         &doc.bin_data_content,
         &preview,
-        &doc.extra_streams,
+        &merged_streams,
         compressed,
         password,
         &mut content_loss,
