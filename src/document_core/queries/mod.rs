@@ -4,5 +4,6 @@ mod cursor_rect;
 pub(crate) mod doc_tree_nav;
 pub(crate) mod field_query;
 mod form_query;
+pub(crate) mod input_fields;
 mod search_query;
 mod bookmark_query;
