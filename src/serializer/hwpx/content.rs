@@ -22,6 +22,7 @@ pub struct BinDataEntry {
 pub fn write_content_hpf(
     section_hrefs: &[String],
     bin_data: &[BinDataEntry],
+    summary: Option<&crate::model::summary_info::SummaryInfo>,
 ) -> Result<Vec<u8>, SerializeError> {
     let buf = Cursor::new(Vec::new());
     let mut w = Writer::new(buf);
@@ -55,13 +56,41 @@ pub fn write_content_hpf(
 
     // <opf:metadata>
     start_tag_attrs(&mut w, "opf:metadata", &[])?;
-    empty_tag(&mut w, "opf:title", &[])?;
+    let title = summary.map(|s| s.title.as_str()).unwrap_or("");
+    if title.is_empty() {
+        empty_tag(&mut w, "opf:title", &[])?;
+    } else {
+        start_tag_attrs(&mut w, "opf:title", &[])?;
+        text(&mut w, title)?;
+        end_tag(&mut w, "opf:title")?;
+    }
     start_tag_attrs(&mut w, "opf:language", &[])?;
     text(&mut w, "ko")?;
     end_tag(&mut w, "opf:language")?;
+    let creator = summary
+        .map(|s| s.author.as_str())
+        .filter(|a| !a.is_empty())
+        .unwrap_or("rhwp");
     start_tag_attrs(&mut w, "opf:meta", &[("name", "creator"), ("content", "text")])?;
-    text(&mut w, "rhwp")?;
+    text(&mut w, creator)?;
     end_tag(&mut w, "opf:meta")?;
+    if let Some(s) = summary {
+        if !s.subject.is_empty() {
+            start_tag_attrs(&mut w, "opf:meta", &[("name", "subject"), ("content", "text")])?;
+            text(&mut w, &s.subject)?;
+            end_tag(&mut w, "opf:meta")?;
+        }
+        if !s.keywords.is_empty() {
+            start_tag_attrs(&mut w, "opf:meta", &[("name", "keyword"), ("content", "text")])?;
+            text(&mut w, &s.keywords)?;
+            end_tag(&mut w, "opf:meta")?;
+        }
+        if !s.comments.is_empty() {
+            start_tag_attrs(&mut w, "opf:meta", &[("name", "description"), ("content", "text")])?;
+            text(&mut w, &s.comments)?;
+            end_tag(&mut w, "opf:meta")?;
+        }
+    }
     empty_tag(&mut w, "opf:meta", &[("name", "CreatedDate"), ("content", "text")])?;
     empty_tag(&mut w, "opf:meta", &[("name", "ModifiedDate"), ("content", "text")])?;
     end_tag(&mut w, "opf:metadata")?;
