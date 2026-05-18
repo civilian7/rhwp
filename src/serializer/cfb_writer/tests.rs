@@ -72,6 +72,7 @@ fn test_serialize_hwp_cfb_streams() {
         is_hwp3_variant: false,
         is_hwpx_variant: false,
         provenance: Default::default(),
+        summary_info: None,
     };
 
     let bytes = serialize_hwp(&doc).unwrap();
@@ -117,6 +118,7 @@ fn test_serialize_hwp_compressed() {
         is_hwp3_variant: false,
         is_hwpx_variant: false,
         provenance: Default::default(),
+        summary_info: None,
     };
 
     let bytes = serialize_hwp(&doc).unwrap();
@@ -220,6 +222,7 @@ fn test_full_roundtrip_uncompressed() {
         is_hwp3_variant: false,
         is_hwpx_variant: false,
         provenance: Default::default(),
+        summary_info: None,
     };
 
     // Document → HWP bytes
@@ -301,6 +304,7 @@ fn test_full_roundtrip_compressed() {
         is_hwp3_variant: false,
         is_hwpx_variant: false,
         provenance: Default::default(),
+        summary_info: None,
     };
 
     // Document → HWP bytes (compressed)
