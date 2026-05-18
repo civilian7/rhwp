@@ -611,7 +611,7 @@ pub extern "C" fn rhwp_doc_export_pdf(
     out_len: *mut usize,
 ) -> *mut c_char {
     ffi_result(|| {
-        let doc = doc_handle_mut(doc)?;
+        let doc = doc_handle_ref(doc)?;
         let page_count = doc.page_count();
         let mut svg_pages: Vec<String> = Vec::with_capacity(page_count as usize);
         for page in 0..page_count {
