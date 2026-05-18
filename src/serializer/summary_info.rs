@@ -11,10 +11,17 @@ const HWP_SUMMARY_FMTID: [u8; 16] = [
     0xb4, 0xc6, 0x00, 0x60, 0x97, 0xc0, 0x9d, 0x8c,
 ];
 
+/// VT_LPWSTR variant type tag
+const VT_LPWSTR: u32 = 31;
+
+/// PropertySet 섹션 시작 오프셋
+/// = ByteOrder(2) + Version(2) + SystemIdentifier(4) + CLSID(16) + NumPropertySets(4) + FMTID(16)
+const SECTION_OFFSET: u32 = 48;
+
 /// VT_LPWSTR 값 1개를 바이트로 직렬화 (4바이트 경계 패딩 포함)
 fn lpwstr(text: &str) -> Vec<u8> {
     let mut v = Vec::new();
-    v.extend_from_slice(&31u32.to_le_bytes()); // VT_LPWSTR
+    v.extend_from_slice(&VT_LPWSTR.to_le_bytes());
     let utf16: Vec<u16> = text.encode_utf16().collect();
     let char_count = (utf16.len() + 1) as u32; // null 포함
     v.extend_from_slice(&char_count.to_le_bytes());
@@ -69,7 +76,7 @@ pub fn build_hwp_summary_stream(info: &SummaryInfo) -> Vec<u8> {
     out.extend_from_slice(&HWP_SUMMARY_FMTID);           // CLSID
     out.extend_from_slice(&1u32.to_le_bytes());          // NumPropertySets
     out.extend_from_slice(&HWP_SUMMARY_FMTID);           // FMTID
-    out.extend_from_slice(&48u32.to_le_bytes());         // Section offset
+    out.extend_from_slice(&SECTION_OFFSET.to_le_bytes());  // Section offset
     out.extend_from_slice(&section);
     out
 }
