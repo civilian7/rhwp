@@ -585,6 +585,20 @@ pub extern "C" fn rhwp_doc_export_hwpx(
     })
 }
 
+/// 문서 요약 정보를 설정한다. `json`은 title/subject/author/keywords/
+/// comments/lastSavedBy 키를 가진 JSON 객체. 결과 JSON 문자열을 반환한다.
+#[no_mangle]
+pub extern "C" fn rhwp_doc_set_summary_info(
+    doc: *mut HwpDocument,
+    json: *const c_char,
+) -> *mut c_char {
+    ffi_result(|| {
+        let doc = doc_handle_mut(doc)?;
+        let json = read_utf8(json, "json")?;
+        doc.set_summary_info_native(&json)
+    })
+}
+
 /// 문서의 특정 위치에 표를 삽입한다. 모든 열은 동일 너비로 생성된다.
 #[no_mangle]
 pub extern "C" fn rhwp_doc_create_table(
