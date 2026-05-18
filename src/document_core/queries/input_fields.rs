@@ -3,6 +3,7 @@
 //! 웹 폼 필러가 입력 위젯을 배치할 수 있도록, 한 페이지의 모든 입력 항목을
 //! 화면 좌표(bbox)와 함께 JSON 배열로 반환한다.
 
+use std::collections::HashMap;
 use std::fmt::Write;
 
 use crate::document_core::DocumentCore;
@@ -89,7 +90,6 @@ impl DocumentCore {
 
         // 2. 누름틀(ClickHere) 필드
         //  2a. 페이지에 등장하는 TextRun 을 (구역,문단) 키별로 수집
-        use std::collections::HashMap;
         let mut runs_by_para: HashMap<(usize, usize), Vec<RunRect>> = HashMap::new();
         collect_text_runs(&tree.root, &mut runs_by_para);
 
@@ -190,7 +190,6 @@ fn collect_form_nodes<'a>(
     }
 }
 
-use crate::renderer::render_tree::TextRunNode;
 use crate::renderer::layout::compute_char_positions;
 use crate::model::control::Field;
 
