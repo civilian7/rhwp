@@ -6,6 +6,7 @@ use super::header_footer::MasterPage;
 use super::page::{PageBorderFill, PageDef};
 use super::paragraph::Paragraph;
 use super::style::{BorderFill, Bullet, CharShape, Font, Numbering, ParaShape, Style, TabDef};
+use super::summary_info::SummaryInfo;
 use super::*;
 
 /// rhwp가 HWP5 원본에서 생성한 HWPX임을 표시하는 ZIP 보조 엔트리 경로.
@@ -94,6 +95,8 @@ pub struct Document {
     /// `is_hwp3_variant`/`is_hwpx_variant` 는 shim 으로 존치하며 파서의 같은
     /// 쓰기 지점에서 동기된다. 레이아웃 분기는 [`Self::layout_profile`] 경유.
     pub provenance: crate::model::provenance::SourceProvenance,
+    /// 문서 요약 정보 (없으면 직렬화 시 기존 스트림 유지)
+    pub summary_info: Option<SummaryInfo>,
 }
 
 /// 미리보기 데이터 (PrvImage, PrvText 스트림)
