@@ -5112,6 +5112,17 @@ impl HwpDocument {
         self.get_field_list_json()
     }
 
+    /// 한 페이지의 모든 입력 항목(누름틀 + 양식 개체)을 bbox와 함께
+    /// JSON 배열로 반환한다. 웹 폼 필러의 입력 위젯 배치에 사용한다.
+    ///
+    /// 각 항목: `{kind:"form"|"field", name, type, page, bbox, value, options, locator}`.
+    #[wasm_bindgen(js_name = getPageInputFields)]
+    pub fn get_page_input_fields(&self, page_num: u32) -> Result<String, JsValue> {
+        self.core
+            .get_page_input_fields_native(page_num)
+            .map_err(|e| e.into())
+    }
+
     /// field_id로 필드 값을 조회한다.
     ///
     /// 반환: `{ok, value}`
