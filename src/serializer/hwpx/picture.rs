@@ -68,19 +68,22 @@ pub fn write_picture<W: Write>(
         ],
     )?;
 
-    // --- 자식 순서 (한컴 관찰 샘플 기준) ---
+    // --- Child order, taken from a file Hangul itself wrote (measured 2026-09-22) ---
     // offset, orgSz, curSz, flip, rotationInfo, renderingInfo, imgRect, imgClip,
-    // inMargin, imgDim, img, effects, sz, pos, outMargin
+    // inMargin, img, effects, sz, pos, outMargin
+    //
+    // NOTE there is no `imgDim`. An earlier comment here listed it between inMargin and
+    // img, but a real Hangul document does not emit that element at all, and writing it
+    // (as 0x0) kept the picture from being drawn.
     write_offset(w, &pic.common)?;
-    write_org_sz(w)?; // ShapeComponentAttr 매핑 (IR 접근 제한으로 간이)
-    write_cur_sz(w, &pic.common)?;
+    write_org_sz(w, &pic.common)?;
+    write_cur_sz(w)?;
     write_flip(w)?;
     write_rotation_info(w)?;
     write_rendering_info(w)?;
     write_img_rect(w, &pic.common)?;
     write_img_clip(w, pic)?;
     write_in_margin(w, pic)?;
-    write_img_dim(w, pic)?;
     write_img(w, pic, ctx)?; // 3-way 단언 지점
     write_effects(w)?;
     write_sz(w, &pic.common)?;
@@ -99,17 +102,26 @@ fn write_offset<W: Write>(w: &mut Writer<W>, c: &CommonObjAttr) -> Result<(), Se
     empty_tag(w, "hp:offset", &[("x", &x), ("y", &y)])
 }
 
-fn write_org_sz<W: Write>(w: &mut Writer<W>) -> Result<(), SerializeError> {
-    // IR에서 원본 크기는 shape_attr.original_width/height 이나 접근이 제한적.
-    // Stage 4 에선 common.width/height 를 그대로 원본 크기로 출력 (간이).
-    // Picture 라운드트립 실제 정확도는 shape_attr 직접 매핑 후 향상됨.
-    empty_tag(w, "hp:orgSz", &[("width", "0"), ("height", "0")])
-}
-
-fn write_cur_sz<W: Write>(w: &mut Writer<W>, c: &CommonObjAttr) -> Result<(), SerializeError> {
+/// `<hp:orgSz>` carries the size the picture occupies in the document, and `<hp:curSz>`
+/// is left at zero.
+///
+/// That is the opposite of what the names suggest, and this serializer had the two the
+/// other way round: `orgSz` was hard-coded to `0x0` and `curSz` held the size. A picture
+/// written that way is **not drawn at all** by Hangul -- the frame does not even appear.
+/// The convention here was read off a document Hangul itself saved (measured 2026-09-22):
+///
+/// ```xml
+/// <hp:orgSz width="24094" height="9035"/>
+/// <hp:curSz width="0" height="0"/>
+/// ```
+fn write_org_sz<W: Write>(w: &mut Writer<W>, c: &CommonObjAttr) -> Result<(), SerializeError> {
     let width = c.width.to_string();
     let height = c.height.to_string();
-    empty_tag(w, "hp:curSz", &[("width", &width), ("height", &height)])
+    empty_tag(w, "hp:orgSz", &[("width", &width), ("height", &height)])
+}
+
+fn write_cur_sz<W: Write>(w: &mut Writer<W>) -> Result<(), SerializeError> {
+    empty_tag(w, "hp:curSz", &[("width", "0"), ("height", "0")])
 }
 
 fn write_flip<W: Write>(w: &mut Writer<W>) -> Result<(), SerializeError> {
@@ -186,12 +198,12 @@ fn write_in_margin<W: Write>(w: &mut Writer<W>, p: &Picture) -> Result<(), Seria
     )
 }
 
-fn write_img_dim<W: Write>(w: &mut Writer<W>, p: &Picture) -> Result<(), SerializeError> {
-    // imgDim은 원본 크기의 clip 적용 결과. 간이 구현.
-    let dw = (p.common.width as i32 - p.crop.left - p.crop.right).max(0).to_string();
-    let dh = (p.common.height as i32 - p.crop.top - p.crop.bottom).max(0).to_string();
-    empty_tag(w, "hp:imgDim", &[("dimwidth", &dw), ("dimheight", &dh)])
-}
+// `write_img_dim` used to live here and is deliberately gone.
+//
+// Hangul does not emit `<hp:imgDim>` for a picture at all. This serializer did, computing
+// it as `width - crop.left - crop.right`, which treats `imgClip` as an inset while
+// `write_img_clip` writes it as a coordinate -- for an uncropped picture that subtraction
+// goes negative and clamped to `0x0`, and Hangul then drew nothing.
 
 /// `<hc:img binaryItemIDRef>` 출력. 3-way 단언의 1차 지점.
 fn write_img<W: Write>(

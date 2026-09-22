@@ -133,6 +133,11 @@ pub fn write_content_hpf(
     )?;
 
     for entry in bin_data {
+        // `isEmbeded="1"` must not be omitted. Without it Hangul treats the item as an
+        // *external* link, fails to find the file on disk and draws a broken-image icon in
+        // its place -- even though the bytes sit in BinData/ unchanged (measured 2026-09-22
+        // against Hancom Office Hangul 11).
+        // NOTE the spelling: Hancom writes `isEmbeded`, not `isEmbedded`.
         empty_tag(
             &mut w,
             "opf:item",
@@ -140,6 +145,7 @@ pub fn write_content_hpf(
                 ("id", entry.id.as_str()),
                 ("href", entry.href.as_str()),
                 ("media-type", entry.media_type.as_str()),
+                ("isEmbeded", "1"),
             ],
         )?;
     }
