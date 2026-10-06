@@ -1009,3 +1009,63 @@ mod char_shape_inherit_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod footnote_end_of_para_tests {
+    use super::*;
+
+    fn has_footnote_marker(node: &crate::renderer::render_tree::RenderNode) -> bool {
+        use crate::renderer::render_tree::RenderNodeType;
+        if matches!(node.node_type, RenderNodeType::FootnoteMarker(_)) {
+            return true;
+        }
+        node.children.iter().any(has_footnote_marker)
+    }
+
+    /// 각주 마커가 문단 텍스트 끝 위치에 삽입된 경우 렌더 트리에 FootnoteMarker 노드가
+    /// 생성되어야 한다 (순수 텍스트 문단 경우).
+    #[test]
+    fn test_footnote_marker_at_end_of_paragraph_text() {
+        let mut core = DocumentCore::new_empty();
+        core.create_blank_document_native().unwrap();
+
+        core.insert_text_native(0, 0, 0, "Hello").unwrap();
+        let text_len = core.document.sections[0].paragraphs[0].text.chars().count();
+        assert_eq!(text_len, 5, "삽입된 텍스트 길이");
+
+        core.insert_footnote_native(0, 0, text_len).unwrap();
+
+        let tree = core.build_page_tree(0).unwrap();
+        assert!(
+            has_footnote_marker(&tree.root),
+            "문단 텍스트 끝에 삽입된 각주의 FootnoteMarker 노드가 렌더 트리에 없음 (순수 텍스트 경로)"
+        );
+    }
+
+    /// 인라인 표(treat_as_char)가 있는 문단에서 각주 마커가 텍스트 끝 위치에 있을 때
+    /// FootnoteMarker 노드가 생성되어야 한다.
+    ///
+    /// 재현: "Hi" 텍스트 → 인라인 표 → 텍스트 끝 위치에 각주. TAC 렌더링 경로는
+    /// run_char_end 위치의 각주를 처리하지 못했다.
+    #[test]
+    fn test_footnote_marker_at_end_of_paragraph_with_inline_table() {
+        let mut core = DocumentCore::new_empty();
+        core.create_blank_document_native().unwrap();
+
+        core.insert_text_native(0, 0, 0, "Hi").unwrap();
+        let text_len = core.document.sections[0].paragraphs[0].text.chars().count();
+        assert_eq!(text_len, 2, "삽입된 텍스트 길이");
+
+        core.create_table_ex_native(0, 0, 0, 1, 1, true, Some(&[5000]), None)
+            .unwrap();
+
+        let text_len_after = core.document.sections[0].paragraphs[0].text.chars().count();
+        core.insert_footnote_native(0, 0, text_len_after).unwrap();
+
+        let tree = core.build_page_tree(0).unwrap();
+        assert!(
+            has_footnote_marker(&tree.root),
+            "인라인 표 문단에서 텍스트 끝에 삽입된 각주의 FootnoteMarker 노드가 렌더 트리에 없음"
+        );
+    }
+}

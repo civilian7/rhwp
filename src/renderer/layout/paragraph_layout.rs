@@ -7081,6 +7081,47 @@ impl LayoutEngine {
                     );
                     line_node.children.push(sub_run_node);
                 }
+                // TAC 경로에서 run_char_end 위치(줄 마지막 run 의 끝)의 각주 마커.
+                // 비-TAC 경로는 `is_last && fpos == run_char_end` 로 이것을 넣지만 TAC 경로는
+                // 그 분기를 타지 않아, 인라인 표·그림이 있는 문단 끝의 각주 번호가 사라졌다.
+                if is_last_run_of_line(run_idx) {
+                    for (fni, &(fpos, fnum, fctrl)) in fn_positions.iter().enumerate() {
+                        if fn_marker_inserted[fni] || fpos != run_char_end {
+                            continue;
+                        }
+                        fn_marker_inserted[fni] = true;
+                        let fn_text = note_marker_text_from_control(
+                            para.and_then(|p| p.controls.get(fctrl)),
+                            fnum,
+                        );
+                        let base_ts = &text_style;
+                        let sup_size = (base_ts.font_size * 0.55).max(7.0);
+                        let sup_ts = TextStyle {
+                            font_size: sup_size,
+                            font_family: base_ts.font_family.clone(),
+                            color: base_ts.color,
+                            ..Default::default()
+                        };
+                        let sup_w = estimate_text_width(&fn_text, &sup_ts);
+                        let fid = tree.next_id();
+                        let fn_node = RenderNode::new(
+                            fid,
+                            RenderNodeType::FootnoteMarker(FootnoteMarkerNode {
+                                number: fnum,
+                                text: fn_text,
+                                base_font_size: base_ts.font_size,
+                                font_family: base_ts.font_family.clone(),
+                                color: base_ts.color,
+                                section_index,
+                                para_index,
+                                control_index: fctrl,
+                            }),
+                            BoundingBox::new(x, y, sup_w, line_height),
+                        );
+                        line_node.children.push(fn_node);
+                        x += sup_w;
+                    }
+                }
                 // x는 이미 sub-run 루프에서 갱신됨 (x += full_width 생략)
             }
 
