@@ -1699,6 +1699,7 @@ fn test_ole_storage_size_prefix_restored() {
         is_hwp3_variant: false,
         is_hwpx_variant: false,
         provenance: Default::default(),
+        summary_info: None,
     };
 
     let bytes = serialize_hwp(&doc).unwrap();
@@ -1787,6 +1788,7 @@ fn test_compressed_ole_storage_payload_is_deflated() {
         is_hwp3_variant: false,
         is_hwpx_variant: false,
         provenance: Default::default(),
+        summary_info: None,
     };
 
     let bytes = serialize_hwp(&doc).unwrap();
